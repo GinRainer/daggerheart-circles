@@ -11,7 +11,7 @@ function loadStyles() {
   const link = document.createElement('link');
   link.id = 'dhcpc-styles';
   link.rel = 'stylesheet';
-  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.2.1';
+  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.2.2';
   link.addEventListener('error', () => ui.notifications.error('Круги Силы: не найден файл styles/cards.css в папке модуля.'));
   document.head.append(link);
 }

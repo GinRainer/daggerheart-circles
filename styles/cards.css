@@ -1,8 +1,8 @@
 /* Оформление по мотивам emberite/dh-emberite-tweaks (MIT, © 2026 emberite). Префикс dhcpc, чтобы не пересекаться. */
-.application.dhcp-cards { position:fixed; inset:0; z-index:99; width:100vw !important; height:100vh !important; max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0; overflow:hidden;
+.dhcp-cards { position:fixed; inset:0; z-index:99; width:100vw !important; height:100vh !important; max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0; overflow:hidden;
   --gold:var(--dh-c-secondary,#d7c093); --faint:hsl(from var(--gold) h s l / .18); --bright:#adbfff; --text:#f5f3f0;
   background:radial-gradient(ellipse at 60% 30%,#1a2140,#0b0c0e 75%); color:var(--text); font-family:'Overpass','Signika',sans-serif; }
-body:has(.application.dhcp-cards) .application.sheet { visibility:hidden; }
+body:has(.dhcp-cards) .application.sheet { visibility:hidden; }
 .dhcpc { display:grid; grid-template-columns:260px 1fr; height:100%; }
 .dhcpc nav { display:flex; flex-direction:column; gap:6px; padding:28px 18px; border-right:1px solid var(--faint); background:rgba(10,8,18,.7); }
 .dhcpc nav small { color:var(--gold); text-transform:uppercase; letter-spacing:.22em; }
