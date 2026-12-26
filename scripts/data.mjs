@@ -64,11 +64,14 @@ export async function grant(actor, uuid, flags) {
   return item;
 }
 
-export const usedCards = actor => actor.items.filter(i => i.getFlag(ID, 'bonusCard')).length;
+export const usedCards = actor => actor.items.filter(i => i.getFlag(ID, 'extra')).length;
 
 export function extraCards(actor) {
   const { choices } = getState(actor);
-  return (choices[0]?.id === 'card' ? 1 : 0)
+  // Наградные карты: flags.daggerheart-circles.extraCards (выдаётся Active Effect).
+  const reward = Number(actor.getFlag(ID, 'extraCards')) || 0;
+  return reward
+    + (choices[0]?.id === 'card' ? 1 : 0)
     + (choices[3]?.id === 'cardPerLevel' ? actor.system.levelData.level.current : 0);
 }
 

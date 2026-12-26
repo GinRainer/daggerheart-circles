@@ -1,33 +1,13 @@
-import { ID, LISTS } from './data.mjs';
+import { ID } from './data.mjs';
 import { CirclesWindow } from './window.mjs';
+import { CirclesConfig } from './config.mjs';
 import { CardsWindow, registerCards } from './cards.mjs';
 
-const { ApplicationV2 } = foundry.applications.api;
-
-class ListsConfig extends ApplicationV2 {
-  static DEFAULT_OPTIONS = {
-    id: 'dhcp-lists', classes: ['dhcp-lists'], tag: 'form',
-    position: { width: 600 }, window: { title: 'Круги Силы: списки' },
-    form: { handler: this.save, closeOnSubmit: true }
-  };
-  async _renderHTML() {
-    return Object.entries(LISTS).map(([key, [label]]) =>
-      `<label>${label}<textarea name="${key}" rows="7">${foundry.utils.escapeHTML(game.settings.get(ID, key))}</textarea></label>`
-    ).join('') + '<p>Одна строка на вариант: Название | Описание</p><button type="submit">Сохранить списки</button>';
-  }
-  _replaceHTML(html, content) { content.innerHTML = html; }
-  static async save(event, form, data) {
-    for (const [key, value] of Object.entries(data.object)) await game.settings.set(ID, key, value);
-  }
-}
-
 Hooks.once('init', () => {
-  for (const [key, [name, value]] of Object.entries(LISTS)) {
-    game.settings.register(ID, key, { name, scope: 'world', config: false, type: String, default: value });
-  }
-  game.settings.registerMenu(ID, 'lists', {
-    name: 'Списки профессий, черт и наследия', label: 'Редактировать', icon: 'fa-solid fa-scroll',
-    type: ListsConfig, restricted: true
+  game.settings.register(ID, 'config', { scope: 'world', config: false, type: Object, default: {} });
+  game.settings.registerMenu(ID, 'configMenu', {
+    name: 'Круги Силы: домены и списки', label: 'Настроить', icon: 'fa-solid fa-scroll',
+    type: CirclesConfig, restricted: true
   });
   registerCards();
 });

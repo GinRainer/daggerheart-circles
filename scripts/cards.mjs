@@ -1,5 +1,5 @@
 // Окно выбора карт. Оформление по мотивам emberite/dh-emberite-tweaks (MIT, © 2026 emberite).
-import { ID, getState, extraCards } from './data.mjs';
+import { ID, getState, extraCards, usedCards } from './data.mjs';
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ''));
@@ -11,7 +11,7 @@ function loadStyles() {
   const link = document.createElement('link');
   link.id = 'dhcpc-styles';
   link.rel = 'stylesheet';
-  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.2.2';
+  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.2.3';
   link.addEventListener('error', () => ui.notifications.error('Круги Силы: не найден файл styles/cards.css в папке модуля.'));
   document.head.append(link);
 }
@@ -49,8 +49,9 @@ export class CardsWindow extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     classes: ['dhcp-cards'],
     window: { frame: false, positioned: false },
+    // Имя действия "tab" занято самим Foundry, поэтому вкладки переключает "section".
     actions: {
-      shut: this.onShut, tab: this.onTab, take: this.onTake, add: this.onAdd,
+      shut: this.onShut, section: this.onSection, take: this.onTake, add: this.onAdd,
       reveal: this.onReveal, hide: this.onHide, claim: this.onClaim, remove: this.onRemove
     }
   };
@@ -67,7 +68,7 @@ export class CardsWindow extends ApplicationV2 {
 
   async _renderHTML() {
     const tabs = [['domain', 'Карты доменов'], ['secret', 'Тайные карты']].map(([id, label]) =>
-      `<button type="button" class="dhcpc-tab ${this.tab === id ? 'current' : ''}" data-action="tab" data-tab="${id}">${label}</button>`
+      `<button type="button" class="dhcpc-tab ${this.tab === id ? 'current' : ''}" data-action="section" data-section="${id}">${label}</button>`
     ).join('');
     const [hint, body] = this.tab === 'domain' ? await this.#domain() : await this.#secret();
     return `<div class="dhcpc">
@@ -95,7 +96,8 @@ export class CardsWindow extends ApplicationV2 {
         selected: owned.has(d.name), glow: config[domain]?.color,
         buttons: !owned.has(d.name) && left > 0 ? this.#button('take', d.uuid, 'Взять') : ''
       })));
-      return `<div class="dhcpc-domain"><h2><img src="${esc(config[domain]?.src)}" alt="">${esc(game.i18n.localize(config[domain]?.label ?? domain))}</h2>
+      return `<div class="dhcpc-domain" style="--domain-color:${esc(config[domain]?.color ?? '#555')}">
+        <h2><img src="${esc(config[domain]?.src)}" alt="">${esc(game.i18n.localize(config[domain]?.label ?? domain))}</h2>
         <div class="dhcpc-grid">${html.join('')}</div></div>`;
     }));
     return [`Осталось дополнительных карт: ${left}. Отмеченные уже на листе.`, `<div class="dhcpc-cols">${columns.join('')}</div>`];
@@ -116,8 +118,7 @@ export class CardsWindow extends ApplicationV2 {
         buttons += open ? this.#button('hide', s.id, 'Скрыть') : this.#button('reveal', s.id, 'Раскрыть этому герою');
         buttons += this.#button('remove', s.id, 'Убрать из списка');
       }
-      return `<div>${this.#pick(face, { selected: owned.has(s.id), buttons })}
-        ${doc ? `<p class="dhcpc-hint">${esc(s.hint)}</p>` : ''}</div>`;
+      return this.#pick(face, { selected: owned.has(s.id), buttons, note: doc ? s.hint : '' });
     }));
     let add = '';
     if (game.user.isGM) {
@@ -138,26 +139,29 @@ export class CardsWindow extends ApplicationV2 {
     return `<button type="button" class="dhcpc-btn" data-action="${action}" data-key="${esc(key)}">${label}</button>`;
   }
 
-  #pick(face, { selected, glow, buttons }) {
-    return `<div class="dhcpc-pick ${selected ? 'selected' : ''}" ${glow ? `style="--glow:${esc(glow)}"` : ''}>${face}
-      ${selected ? '<span class="dhcpc-check"><i class="fa-solid fa-check"></i></span>' : ''}</div>
-      <div class="dhcpc-actions">${buttons}</div>`;
+  // Карта, кнопки и подпись лежат в одной ячейке сетки, иначе карты встают в шахматном порядке.
+  #pick(face, { selected, glow, buttons, note }) {
+    return `<div class="dhcpc-cell">
+      <div class="dhcpc-pick ${selected ? 'selected' : ''}" ${glow ? `style="--glow:${esc(glow)}"` : ''}>${face}
+        ${selected ? '<span class="dhcpc-check"><i class="fa-solid fa-check"></i></span>' : ''}</div>
+      ${buttons ? `<div class="dhcpc-actions">${buttons}</div>` : ''}
+      ${note ? `<p class="dhcpc-hint">${esc(note)}</p>` : ''}</div>`;
   }
 
   #left() {
-    return extraCards(this.actor) - this.actor.items.filter(i => i.getFlag(ID, 'extra')).length;
+    return Math.max(0, extraCards(this.actor) - usedCards(this.actor));
   }
 
   _replaceHTML(html, content) {
     const top = content.querySelector('section')?.scrollTop ?? 0;
-    const tab = content.dataset.tab;
+    const tab = content.dataset.shown;
     content.innerHTML = html;
-    content.dataset.tab = this.tab;
+    content.dataset.shown = this.tab;
     if (tab === this.tab) content.querySelector('section').scrollTop = top;
   }
 
   static onShut() { this.close(); }
-  static onTab(event, target) { this.tab = target.dataset.tab; this.render(); }
+  static onSection(event, target) { this.tab = target.dataset.section; this.render(); }
 
   async #give(data, flags) {
     delete data._id;
