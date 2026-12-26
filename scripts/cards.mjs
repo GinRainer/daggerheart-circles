@@ -5,7 +5,19 @@ const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ''));
 const secrets = () => game.settings.get(ID, 'secrets');
 
+/** Foundry читает список стилей из module.json только при запуске, поэтому подключаем файл и сами. */
+function loadStyles() {
+  if (document.getElementById('dhcpc-styles')) return;
+  const link = document.createElement('link');
+  link.id = 'dhcpc-styles';
+  link.rel = 'stylesheet';
+  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.2.1';
+  link.addEventListener('error', () => ui.notifications.error('Круги Силы: не найден файл styles/cards.css в папке модуля.'));
+  document.head.append(link);
+}
+
 export function registerCards() {
+  loadStyles();
   game.settings.register(ID, 'secrets', {
     scope: 'world', config: false, type: Array, default: [],
     onChange: () => foundry.applications.instances.forEach(a => a instanceof CardsWindow && a.render())
