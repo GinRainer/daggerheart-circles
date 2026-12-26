@@ -1,4 +1,4 @@
-import { ID, LISTS, BLOCKED, getConfig, domainLabel } from './data.mjs';
+import { ID, LISTS, BLOCKED, getConfig, syncLibrary, domainLabel } from './data.mjs';
 
 const { ApplicationV2 } = foundry.applications.api;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ''));
@@ -11,22 +11,27 @@ export class CirclesConfig extends ApplicationV2 {
   };
 
   async _renderHTML() {
-    const d = this.draft ??= foundry.utils.deepClone(getConfig());
+    const d = this.draft ??= await syncLibrary(getConfig());
     const domains = Object.keys(CONFIG.DH.DOMAIN.allDomains()).map(k =>
       `<label><input type="checkbox" data-domain="${esc(k)}" ${d.domains.includes(k) ? 'checked' : ''}> ${esc(domainLabel(k))}</label>`).join('');
-    const lists = await Promise.all(Object.entries(LISTS).map(async ([key, label]) => {
-      const rows = await Promise.all(d[key].map(async (r, i) => {
-        const item = await fromUuid(r.uuid).catch(() => null);
-        const field = (name, hint) => `<input type="text" data-list="${key}" data-index="${i}" data-field="${name}" value="${esc(r[name])}" placeholder="${hint}">`;
+    const libraries = game.packs.filter(p => p.documentName === 'Item').map(p =>
+      `<label><input type="checkbox" data-library="${esc(p.collection)}" ${d.libraries.includes(p.collection) ? 'checked' : ''}> ${esc(p.title)} <small>(${esc(p.collection)})</small></label>`).join('<br>');
+    const lists = Object.entries(LISTS).map(([key, label]) => {
+      const rows = d[key].map((r, i) => {
+        // Только имя из индекса: полный предмет для списка не нужен.
+        const name = fromUuidSync(r.uuid, { strict: false })?.name ?? 'Предмет не найден';
+        const field = (prop, hint) => `<input type="text" data-list="${key}" data-index="${i}" data-field="${prop}" value="${esc(r[prop])}" placeholder="${hint}">`;
         const extra = key === 'heritage' ? field('race', 'Раса (пусто = любая)')
           : key === 'secrets' ? field('title', 'Название-загадка') + `<textarea data-list="${key}" data-index="${i}" data-field="teaser" placeholder="Художественное описание с намёками">${esc(r.teaser)}</textarea>` : '';
-        return `<li><strong>${esc(item?.name ?? 'Предмет не найден')}</strong>
-          <button type="button" data-action="remove" data-list="${key}" data-index="${i}">Убрать</button>${extra}</li>`;
-      }));
+        const remove = r.library ? '<small>из библиотеки</small>'
+          : `<button type="button" data-action="remove" data-list="${key}" data-index="${i}">Убрать</button>`;
+        return `<li><strong>${esc(name)}</strong>${remove}${extra}</li>`;
+      });
       return `<fieldset data-drop="${key}"><legend>${label}</legend><ul>${rows.join('')}</ul><p>Перетащите сюда предмет.</p></fieldset>`;
-    }));
-    return `<fieldset><legend>Элементальные домены на выбор</legend>${domains}</fieldset>${lists.join('')}
-      <button type="button" data-action="save">Сохранить</button>`;
+    });
+    return `<fieldset><legend>Элементальные домены на выбор</legend>${domains}</fieldset>
+      <fieldset><legend>Библиотеки Тайных Карт</legend><p>Все предметы отмеченных компендиумов станут тайными картами и не попадут в обычный выбор.</p>${libraries}</fieldset>
+      ${lists.join('')}<button type="button" data-action="save">Сохранить</button>`;
   }
 
   _replaceHTML(html, content) {
@@ -42,6 +47,11 @@ export class CirclesConfig extends ApplicationV2 {
     }));
     content.querySelectorAll('[data-domain]').forEach(el => el.addEventListener('change', () => {
       this.draft.domains = [...content.querySelectorAll('[data-domain]:checked')].map(c => c.dataset.domain);
+    }));
+    content.querySelectorAll('[data-library]').forEach(el => el.addEventListener('change', async () => {
+      this.draft.libraries = [...content.querySelectorAll('[data-library]:checked')].map(c => c.dataset.library);
+      this.draft = await syncLibrary(this.draft);
+      this.render();
     }));
   }
 

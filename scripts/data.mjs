@@ -26,8 +26,33 @@ export const LISTS = { professions: 'Профессии', traits: 'Черты', 
 export const BLOCKED = ['class', 'subclass', 'ancestry', 'community'];
 
 export function getConfig() {
-  return foundry.utils.mergeObject({ domains: [], professions: [], traits: [], heritage: [], secrets: [] },
+  return foundry.utils.mergeObject({ domains: [], professions: [], traits: [], heritage: [], secrets: [], libraries: [] },
     game.settings.get(ID, 'config'), { inplace: false });
+}
+
+/**
+ * Приводит список тайных карт в соответствие с выбранными библиотеками.
+ * Карты из библиотек сохраняются в общий список, поэтому игрокам не нужен доступ к самой библиотеке.
+ * Добавленные вручную записи (без поля library) не трогаются.
+ */
+export async function syncLibrary(config) {
+  const found = new Map();
+  const loaded = new Set();
+  for (const id of config.libraries) {
+    const pack = game.packs.get(id);
+    if (!pack) continue; // модуль с библиотекой выключен: записи и намёки не теряем
+    loaded.add(id);
+    for (const e of await pack.getIndex()) {
+      if (!BLOCKED.includes(e.type)) found.set(e.uuid, { id: e._id, library: id });
+    }
+  }
+  const secrets = config.secrets.filter(s => !s.library
+    || (config.libraries.includes(s.library) && (!loaded.has(s.library) || found.has(s.uuid))));
+  const known = new Set(secrets.map(s => s.uuid));
+  for (const [uuid, e] of found) {
+    if (!known.has(uuid)) secrets.push({ ...e, uuid, title: '', teaser: '' });
+  }
+  return { ...config, secrets };
 }
 
 export const plain = html => new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent.trim();

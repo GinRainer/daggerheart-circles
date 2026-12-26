@@ -1,9 +1,13 @@
 // Окно выбора карт. Оформление по мотивам emberite/dh-emberite-tweaks (MIT, © 2026 emberite).
-import { ID, getState, extraCards, usedCards } from './data.mjs';
+import { ID, getState, getConfig, syncLibrary, extraCards, usedCards } from './data.mjs';
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ''));
-const secrets = () => game.settings.get(ID, 'secrets');
+const cache = new Map(); // готовая разметка карт по uuid
+
+export function refreshCards() {
+  foundry.applications.instances.forEach(a => a instanceof CardsWindow && a.render());
+}
 
 /** Foundry читает список стилей из module.json только при запуске, поэтому подключаем файл и сами. */
 function loadStyles() {
@@ -11,17 +15,17 @@ function loadStyles() {
   const link = document.createElement('link');
   link.id = 'dhcpc-styles';
   link.rel = 'stylesheet';
-  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.2.3';
+  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.3.0';
   link.addEventListener('error', () => ui.notifications.error('Круги Силы: не найден файл styles/cards.css в папке модуля.'));
   document.head.append(link);
 }
 
 export function registerCards() {
   loadStyles();
-  game.settings.register(ID, 'secrets', {
-    scope: 'world', config: false, type: Array, default: [],
-    onChange: () => foundry.applications.instances.forEach(a => a instanceof CardsWindow && a.render())
-  });
+  // Старое хранилище тайных карт: нужно только для переноса (см. main.mjs).
+  game.settings.register(ID, 'secrets', { scope: 'world', config: false, type: Array, default: [] });
+  Hooks.on('updateItem', item => cache.delete(item.uuid));
+  Hooks.on('updateCompendium', () => cache.clear());
 }
 
 /** Та же карта, что система показывает в подсказках. */
@@ -35,14 +39,31 @@ async function cardHtml(doc) {
   return `<div class="dhcpc-fallback"><img src="${esc(doc.img)}" alt=""><strong>${esc(doc.name)}</strong></div>`;
 }
 
-async function domainCardDocs() {
-  const docs = game.items.filter(i => i.type === 'domainCard');
-  for (const pack of game.packs) {
-    if (pack.documentName !== 'Item') continue;
-    const index = await pack.getIndex();
-    if (index.some(e => e.type === 'domainCard')) docs.push(...await pack.getDocuments({ type: 'domainCard' }));
-  }
-  return docs;
+async function cardByUuid(uuid) {
+  if (cache.has(uuid)) return cache.get(uuid);
+  const doc = await fromUuid(uuid).catch(() => null);
+  if (!doc) return '<div class="dhcpc-fallback"><strong>Предмет не найден</strong></div>';
+  const html = await cardHtml(doc);
+  cache.set(uuid, html);
+  return html;
+}
+
+/**
+ * Обычные карты доменов: только источники, разрешённые в Обозревателе Daggerheart.
+ * Читаются лишь индексы; сами предметы грузятся, когда карта появляется на экране.
+ */
+async function domainCardIndex() {
+  const browser = game.settings.get(CONFIG.DH.id, CONFIG.DH.SETTINGS.gameSettings.CompendiumBrowserSettings);
+  const config = getConfig();
+  const libraries = new Set(config.libraries);
+  const secret = new Set(config.secrets.map(s => s.uuid));
+  const packs = game.packs.filter(p => p.documentName === 'Item' && p.visible && !libraries.has(p.collection));
+  const lists = await Promise.all(packs.map(async pack => {
+    const index = await pack.getIndex({ fields: ['system.domain', 'system.level', 'system.attribution'] });
+    return [...index].filter(e => e.type === 'domainCard' && !secret.has(e.uuid)
+      && !browser.isEntryExcluded({ system: e.system ?? {}, pack: pack.collection }));
+  }));
+  return lists.flat();
 }
 
 export class CardsWindow extends ApplicationV2 {
@@ -56,17 +77,35 @@ export class CardsWindow extends ApplicationV2 {
     }
   };
 
+  #faces = []; // отложенная отрисовка карт
+  #observer;
+
   constructor(actor, tab = 'domain') {
     super({ id: `dhcp-cards-${actor.id}` });
     this.actor = actor;
     this.tab = tab;
-    this.docs = null;
   }
 
-  _onFirstRender() { this.actor.apps[this.id] = this; }
-  _onClose() { delete this.actor.apps[this.id]; }
+  async _onFirstRender() {
+    this.actor.apps[this.id] = this;
+    document.body.classList.add('dhcpc-open');
+    // Подхватываем предметы, добавленные в библиотеку после сохранения настроек.
+    if (!game.user.isGM) return;
+    const config = getConfig();
+    const synced = await syncLibrary(config);
+    if (JSON.stringify(synced.secrets) !== JSON.stringify(config.secrets)) await game.settings.set(ID, 'config', synced);
+  }
+
+  _onClose() {
+    delete this.actor.apps[this.id];
+    this.#observer?.disconnect();
+    if (![...foundry.applications.instances.values()].some(a => a !== this && a instanceof CardsWindow)) {
+      document.body.classList.remove('dhcpc-open');
+    }
+  }
 
   async _renderHTML() {
+    this.#faces = [];
     const tabs = [['domain', 'Карты доменов'], ['secret', 'Тайные карты']].map(([id, label]) =>
       `<button type="button" class="dhcpc-tab ${this.tab === id ? 'current' : ''}" data-action="section" data-section="${id}">${label}</button>`
     ).join('');
@@ -82,57 +121,61 @@ export class CardsWindow extends ApplicationV2 {
     const cls = this.actor.items.filter(i => i.type === 'class');
     const domains = [...new Set(cls.flatMap(c => c.system.domains ?? []))];
     if (!domains.length) return ['', '<p>Сначала выберите класс персонажа.</p>'];
-    this.docs ??= await domainCardDocs();
+    const index = await domainCardIndex();
     const level = this.actor.system.levelData.level.current;
     const left = this.#left();
     const config = CONFIG.DH.DOMAIN.allDomains();
     const owned = new Set(this.actor.items.filter(i => i.type === 'domainCard').map(i => i.name));
-    const columns = await Promise.all(domains.map(async domain => {
+    const columns = domains.map(domain => {
       const seen = new Set();
-      const cards = this.docs
-        .filter(d => d.system.domain === domain && d.system.level <= level && !seen.has(d.name) && seen.add(d.name))
+      const cards = index
+        .filter(e => e.system?.domain === domain && e.system.level <= level && !seen.has(e.name) && seen.add(e.name))
         .sort((a, b) => a.system.level - b.system.level || a.name.localeCompare(b.name));
-      const html = await Promise.all(cards.map(async d => this.#pick(await cardHtml(d), {
-        selected: owned.has(d.name), glow: config[domain]?.color,
-        buttons: !owned.has(d.name) && left > 0 ? this.#button('take', d.uuid, 'Взять') : ''
-      })));
+      const html = cards.map(e => this.#pick(this.#face(e.uuid), {
+        selected: owned.has(e.name), glow: config[domain]?.color,
+        buttons: !owned.has(e.name) && left > 0 ? this.#button('take', e.uuid, 'Взять') : ''
+      }));
       return `<div class="dhcpc-domain" style="--domain-color:${esc(config[domain]?.color ?? '#555')}">
         <h2><img src="${esc(config[domain]?.src)}" alt="">${esc(game.i18n.localize(config[domain]?.label ?? domain))}</h2>
-        <div class="dhcpc-grid">${html.join('')}</div></div>`;
-    }));
+        <div class="dhcpc-grid">${html.join('') || '<p>Нет карт в разрешённых источниках.</p>'}</div></div>`;
+    });
     return [`Осталось дополнительных карт: ${left}. Отмеченные уже на листе.`, `<div class="dhcpc-cols">${columns.join('')}</div>`];
   }
 
   async #secret() {
     const revealed = this.actor.getFlag(ID, 'revealed') ?? {};
     const owned = new Set(this.actor.items.map(i => i.getFlag(ID, 'secret')).filter(Boolean));
-    const cards = await Promise.all(secrets().map(async s => {
+    const cards = getConfig().secrets.map(s => {
       const open = revealed[s.id];
+      const back = `<div class="dhcpc-back"><span>ᛉ</span><strong>${esc(s.title || 'Неизвестная тайна')}</strong><p>${esc(s.teaser)}</p></div>`;
       // Скрытую карту игроку не отрисовываем: в разметке только намёк.
-      const doc = open ? new CONFIG.Item.documentClass(foundry.utils.deepClone(open))
-        : game.user.isGM ? await fromUuid(s.uuid) : null;
-      const face = doc ? await cardHtml(doc) : `<div class="dhcpc-back"><span>ᛉ</span><p>${esc(s.hint)}</p></div>`;
+      const face = open ? this.#face(null, () => cardHtml(new CONFIG.Item.documentClass(foundry.utils.deepClone(open))))
+        : game.user.isGM ? this.#face(s.uuid) : back;
       let buttons = '';
       if (open && !owned.has(s.id)) buttons += this.#button('claim', s.id, 'Взять на лист');
       if (game.user.isGM) {
         buttons += open ? this.#button('hide', s.id, 'Скрыть') : this.#button('reveal', s.id, 'Раскрыть этому герою');
-        buttons += this.#button('remove', s.id, 'Убрать из списка');
+        if (!s.library) buttons += this.#button('remove', s.id, 'Убрать из списка');
       }
-      return this.#pick(face, { selected: owned.has(s.id), buttons, note: doc ? s.hint : '' });
-    }));
+      const note = (open || game.user.isGM) ? [s.title, s.teaser].filter(Boolean).join('. ') : '';
+      return this.#pick(face, { selected: owned.has(s.id), buttons, note });
+    });
     let add = '';
     if (game.user.isGM) {
-      const options = game.items.map(i => [i.uuid, i.name]);
-      for (const pack of game.packs.filter(p => p.documentName === 'Item')) {
-        for (const e of await pack.getIndex()) if (e.type === 'domainCard') options.push([e.uuid, e.name]);
-      }
-      add = `<div class="dhcpc-add"><select name="uuid" aria-label="Предмет">${options.sort((a, b) => a[1].localeCompare(b[1]))
+      const options = game.items.map(i => [i.uuid, i.name]).sort((a, b) => a[1].localeCompare(b[1]));
+      if (options.length) add = `<div class="dhcpc-add"><select name="uuid" aria-label="Предмет">${options
         .map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('')}</select>
         <input name="hint" placeholder="Художественное описание с намёком">
         <button type="button" class="dhcpc-btn" data-action="add">Добавить тайную карту</button></div>`;
     }
     return ['Карту раскрывает только Мастер.',
       `${add}<div class="dhcpc-grid wide">${cards.join('') || '<p>Тайных карт пока нет.</p>'}</div>`];
+  }
+
+  #face(uuid, load) {
+    if (uuid && cache.has(uuid)) return cache.get(uuid);
+    const i = this.#faces.push(load ?? (() => cardByUuid(uuid))) - 1;
+    return `<div class="dhcpc-wait" data-face="${i}"></div>`;
   }
 
   #button(action, key, label) {
@@ -157,7 +200,19 @@ export class CardsWindow extends ApplicationV2 {
     const tab = content.dataset.shown;
     content.innerHTML = html;
     content.dataset.shown = this.tab;
-    if (tab === this.tab) content.querySelector('section').scrollTop = top;
+    const section = content.querySelector('section');
+    if (tab === this.tab) section.scrollTop = top;
+
+    this.#observer?.disconnect();
+    const faces = this.#faces;
+    this.#observer = new IntersectionObserver((entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        faces[target.dataset.face]().then(card => { if (target.isConnected) target.outerHTML = card; });
+      }
+    }, { root: section, rootMargin: '300px' });
+    content.querySelectorAll('[data-face]').forEach(el => this.#observer.observe(el));
   }
 
   static onShut() { this.close(); }
@@ -189,13 +244,16 @@ export class CardsWindow extends ApplicationV2 {
   static async onAdd() {
     if (!game.user.isGM) return;
     const uuid = this.element.querySelector('[name="uuid"]').value;
-    const hint = this.element.querySelector('[name="hint"]').value.trim();
-    if (uuid) await game.settings.set(ID, 'secrets', [...secrets(), { id: foundry.utils.randomID(), uuid, hint }]);
+    const teaser = this.element.querySelector('[name="hint"]').value.trim();
+    const config = getConfig();
+    if (!uuid || config.secrets.some(s => s.uuid === uuid)) return;
+    config.secrets.push({ id: foundry.utils.randomID(), uuid, title: '', teaser });
+    await game.settings.set(ID, 'config', config);
   }
 
   static async onReveal(event, target) {
     if (!game.user.isGM) return;
-    const secret = secrets().find(s => s.id === target.dataset.key);
+    const secret = getConfig().secrets.find(s => s.id === target.dataset.key);
     const doc = secret && await fromUuid(secret.uuid);
     if (!doc) return ui.notifications.error('Предмет этой карты не найден.');
     // Копия на персонаже: игроку не нужны права на оригинал.
@@ -209,7 +267,9 @@ export class CardsWindow extends ApplicationV2 {
   static async onRemove(event, target) {
     if (!game.user.isGM) return;
     if (!await DialogV2.confirm({ window: { title: 'Тайные карты' }, content: '<p>Убрать карту из списка для всех?</p>' })) return;
-    await game.settings.set(ID, 'secrets', secrets().filter(s => s.id !== target.dataset.key));
+    const config = getConfig();
+    config.secrets = config.secrets.filter(s => s.id !== target.dataset.key);
+    await game.settings.set(ID, 'config', config);
   }
 }
 
