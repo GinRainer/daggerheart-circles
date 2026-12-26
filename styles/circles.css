@@ -1,0 +1,37 @@
+.window-header button.dhcp-open { width: auto; flex: none; padding: 0 8px; white-space: nowrap; }
+.dhcp { --night:#141b30; --deep:#0c1122; --gold:#d2ab5f; --vellum:#e9e0c9; --dim:#59627d; --ember:#e0743c; }
+.dhcp .window-content { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:16px; background:radial-gradient(circle at 30% 45%, var(--night), var(--deep)); color:var(--vellum); font-family:"Signika",sans-serif; }
+.dhcp svg { width:100%; height:100%; min-height:0; }
+.dhcp .ring { cursor:pointer; color:var(--dim); }
+.dhcp .ring > circle:first-child { fill:transparent; stroke:currentColor; stroke-width:1.5; }
+.dhcp .ring.open { color:var(--gold); }
+.dhcp .ring.done { color:var(--ember); }
+.dhcp .seal { fill:var(--deep); stroke:currentColor; }
+.dhcp .ring text { fill:currentColor; font-size:14px; text-anchor:middle; dominant-baseline:central; }
+.dhcp .ring.selected > circle:first-child, .dhcp .ring:focus-visible > circle:first-child { stroke-width:5; }
+.dhcp .ring:focus { outline:none; }
+.dhcp section { display:flex; flex-direction:column; gap:10px; overflow:auto; min-height:0; }
+.dhcp h2, .dhcp h3 { font-family:"Modesto Condensed",serif; color:var(--gold); border:0; margin:0; }
+.dhcp h2 { font-size:2rem; }
+.dhcp .path, .dhcp .chosen { border-top:1px solid var(--dim); padding-top:10px; display:flex; flex-direction:column; gap:6px; }
+.dhcp select, .dhcp section button { background:var(--night); color:var(--vellum); border:1px solid var(--gold); }
+.dhcp footer { margin-top:auto; }
+.dhcp .gm { display:flex; gap:6px; }
+.dhcp-cards .window-content { background:radial-gradient(circle at 50% 0, #1b2442, #0c1122); color:#e9e0c9; gap:10px; overflow:auto; }
+.dhcp-cards nav { display:flex; gap:8px; }
+.dhcp-cards button { background:#141b30; color:#e9e0c9; border:1px solid #d2ab5f; }
+.dhcp-cards button[aria-pressed="true"] { background:#d2ab5f; color:#0c1122; }
+.dhcp-cards .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; }
+.dhcp-cards article { display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid #d2ab5f; border-radius:12px; background:#141b30; box-shadow:inset 0 0 0 3px #0c1122; }
+.dhcp-cards article img { width:100%; height:120px; object-fit:cover; border:0; border-radius:6px; }
+.dhcp-cards article h3 { font-family:"Modesto Condensed",serif; color:#d2ab5f; border:0; margin:0; }
+.dhcp-cards article p { margin:0; max-height:110px; overflow:auto; }
+.dhcp-cards article div { margin-top:auto; display:flex; gap:6px; align-items:center; }
+.dhcp-cards .sealed { text-align:center; border-style:double; border-width:4px; }
+.dhcp-cards .sealed span { font-size:56px; color:#e0743c; }
+.dhcp-cards .owned { opacity:.6; }
+.dhcp-config .window-content { overflow:auto; }
+.dhcp-config ul { list-style:none; padding:0; }
+.dhcp-config li { display:grid; grid-template-columns:1fr auto; gap:4px; margin-bottom:8px; }
+.dhcp-config li input, .dhcp-config li textarea { grid-column:1/-1; }
+.dhcp-config li button { width:auto; }

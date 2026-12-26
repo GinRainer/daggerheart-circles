@@ -1,0 +1,35 @@
+/* Оформление по мотивам emberite/dh-emberite-tweaks (MIT, © 2026 emberite). Префикс dhcpc, чтобы не пересекаться. */
+.application.dhcp-cards { position:fixed; inset:0; z-index:99; width:100vw !important; height:100vh !important; max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0; overflow:hidden;
+  --gold:var(--dh-c-secondary,#d7c093); --faint:hsl(from var(--gold) h s l / .18); --bright:#adbfff; --text:#f5f3f0;
+  background:radial-gradient(ellipse at 60% 30%,#1a2140,#0b0c0e 75%); color:var(--text); font-family:'Overpass','Signika',sans-serif; }
+body:has(.application.dhcp-cards) .application.sheet { visibility:hidden; }
+.dhcpc { display:grid; grid-template-columns:260px 1fr; height:100%; }
+.dhcpc nav { display:flex; flex-direction:column; gap:6px; padding:28px 18px; border-right:1px solid var(--faint); background:rgba(10,8,18,.7); }
+.dhcpc nav small { color:var(--gold); text-transform:uppercase; letter-spacing:.22em; }
+.dhcpc nav strong { font-size:24px; padding-bottom:14px; margin-bottom:8px; border-bottom:1px solid var(--faint); }
+.dhcp-cards button.dhcpc-tab { justify-content:flex-start; height:40px; background:transparent; border:1px solid transparent; color:var(--text); }
+.dhcp-cards button.dhcpc-tab.current { color:var(--gold); border-color:var(--gold); background:linear-gradient(90deg,var(--faint),transparent); }
+.dhcpc main { display:grid; grid-template-rows:auto 1fr; min-height:0; }
+.dhcpc main > header { display:flex; justify-content:space-between; align-items:flex-start; padding:28px 40px 12px; }
+.dhcpc h1 { margin:0; border:0; font-family:'Lexend','Cinzel',serif; font-size:34px; }
+.dhcpc main > section { overflow:auto; padding:12px 40px 40px; }
+.dhcpc-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:32px; align-items:start; }
+.dhcpc-domain h2 { display:flex; align-items:center; gap:10px; color:var(--gold); border-bottom:1px solid var(--faint); }
+.dhcpc-domain h2 img { width:36px; height:36px; border:0; }
+.dhcpc-grid { --cols:3; container-type:inline-size; display:grid; grid-template-columns:repeat(var(--cols),minmax(0,1fr)); gap:20px; align-items:start; }
+.dhcpc-grid.wide { --cols:4; }
+.dhcpc-grid > div { --card-width:calc((100cqi - (var(--cols) - 1) * 20px) / var(--cols) - 2px); }
+@media (max-width:1500px) { .dhcpc-grid { --cols:2; } .dhcpc-grid.wide { --cols:3; } }
+.dhcpc-pick { position:relative; width:var(--card-width); border-radius:14px; box-shadow:0 10px 24px rgba(0,0,0,.5); transition:transform .16s,filter .16s; }
+.dhcpc-pick:hover { transform:translateY(-4px); filter:drop-shadow(0 0 8px var(--glow,var(--bright))); }
+.dhcpc-pick.selected { box-shadow:0 0 0 3px var(--glow,var(--gold)),0 0 30px var(--glow,var(--gold)); }
+.dhcpc-check { position:absolute; top:-8px; right:-8px; z-index:5; width:32px; height:32px; display:grid; place-items:center; border-radius:50%; background:var(--glow,var(--gold)); color:#0b0c0e; }
+.dhcpc-actions { display:flex; flex-direction:column; gap:4px; margin:8px 0 0; width:var(--card-width); }
+.dhcp-cards button.dhcpc-btn { width:auto; flex:none; background:rgba(15,20,36,.85); border:1px solid var(--gold); color:var(--gold); }
+.dhcpc-back, .dhcpc-fallback { aspect-ratio:5/7; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:18px; text-align:center; border:1px solid var(--gold); border-radius:14px; background:radial-gradient(circle,#232c52,#0f1424); }
+.dhcpc-back span { font-size:64px; color:var(--gold); }
+.dhcpc-back p, .dhcpc-hint { font-style:italic; }
+.dhcpc-fallback img { width:70%; border:0; }
+.dhcpc-add { display:flex; gap:8px; margin-bottom:24px; }
+.dhcpc-add select { max-width:280px; }
+.dhcpc-add input { flex:1; }

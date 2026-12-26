@@ -1,0 +1,10 @@
+{
+  "id": "daggerheart-circles",
+  "title": "Daggerheart: Круги Силы",
+  "description": "Вторая шкала развития персонажа: Круги Силы 0–10.",
+  "version": "0.2.0",
+  "compatibility": { "minimum": "14", "verified": "14.371" },
+  "relationships": { "systems": [{ "id": "daggerheart", "type": "system", "compatibility": { "minimum": "2.14.0" } }] },
+  "esmodules": ["scripts/main.mjs"],
+  "styles": ["styles/circles.css", "styles/cards.css"]
+}
