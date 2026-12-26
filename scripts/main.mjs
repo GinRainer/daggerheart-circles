@@ -1,7 +1,8 @@
 import { ID, getConfig } from './data.mjs';
 import { CirclesWindow } from './window.mjs';
 import { CirclesConfig } from './config.mjs';
-import { CardsWindow, registerCards, refreshCards } from './cards.mjs';
+import { CardsWindow, registerCards, refreshCards, warmUp } from './cards.mjs';
+import { registerMenuSection } from './milestones.mjs';
 
 Hooks.once('init', () => {
   game.settings.register(ID, 'config', { scope: 'world', config: false, type: Object, default: {}, onChange: refreshCards });
@@ -10,7 +11,11 @@ Hooks.once('init', () => {
     type: CirclesConfig, restricted: true
   });
   registerCards();
+  registerMenuSection();
 });
+
+// Индексы компендиумов загружаем заранее, чтобы окно не ждало их при первом открытии.
+Hooks.once('ready', () => setTimeout(warmUp, 3000));
 
 // Разовый перенос тайных карт, добавленных через окно карт в версиях до 0.3.0.
 Hooks.once('ready', async () => {

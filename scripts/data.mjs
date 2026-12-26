@@ -95,7 +95,9 @@ export function extraCards(actor) {
   const { choices } = getState(actor);
   // Наградные карты: flags.daggerheart-circles.extraCards (выдаётся Active Effect).
   const reward = Number(actor.getFlag(ID, 'extraCards')) || 0;
-  return reward
+  // Вехи Развития: выдаются Мастером из меню Daggerheart.
+  const milestones = Number(actor.getFlag(ID, 'milestones')) || 0;
+  return reward + milestones
     + (choices[0]?.id === 'card' ? 1 : 0)
     + (choices[3]?.id === 'cardPerLevel' ? actor.system.levelData.level.current : 0);
 }

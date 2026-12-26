@@ -3,7 +3,11 @@ import { ID, getState, getConfig, syncLibrary, extraCards, usedCards } from './d
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = s => foundry.utils.escapeHTML(String(s ?? ''));
-const cache = new Map(); // готовая разметка карт по uuid
+const cache = new Map(); // uuid -> готовая разметка карты
+const pending = new Map(); // uuid -> разметка в процессе сборки
+const docs = new Map(); // uuid -> загружаемый пачкой документ
+let indexes; // Promise загрузки индексов
+let indexesReady = false;
 
 export function refreshCards() {
   foundry.applications.instances.forEach(a => a instanceof CardsWindow && a.render());
@@ -15,55 +19,89 @@ function loadStyles() {
   const link = document.createElement('link');
   link.id = 'dhcpc-styles';
   link.rel = 'stylesheet';
-  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.3.0';
+  link.href = foundry.utils.getRoute(`modules/${ID}/styles/cards.css`) + '?v=0.4.0';
   link.addEventListener('error', () => ui.notifications.error('Круги Силы: не найден файл styles/cards.css в папке модуля.'));
   document.head.append(link);
+}
+
+function forget(uuid) {
+  for (const map of [cache, pending, docs]) uuid ? map.delete(uuid) : map.clear();
 }
 
 export function registerCards() {
   loadStyles();
   // Старое хранилище тайных карт: нужно только для переноса (см. main.mjs).
   game.settings.register(ID, 'secrets', { scope: 'world', config: false, type: Array, default: [] });
-  Hooks.on('updateItem', item => cache.delete(item.uuid));
-  Hooks.on('updateCompendium', () => cache.clear());
+  Hooks.on('updateItem', item => forget(item.uuid));
+  Hooks.on('updateCompendium', () => forget());
+}
+
+function loadIndexes() {
+  indexes ??= Promise.all(game.packs.filter(p => p.documentName === 'Item' && p.visible)
+    .map(p => p.getIndex({ fields: ['system.domain', 'system.level', 'system.attribution'] })))
+    .then(() => { indexesReady = true; })
+    .catch(err => { indexes = null; throw err; });
+  return indexes;
+}
+
+export function warmUp() {
+  loadIndexes().catch(err => console.warn(`${ID} | индексы не загружены`, err));
+}
+
+/** Один запрос к серверу на компендиум вместо запроса на каждую карту. */
+function loadDocs(uuids) {
+  const groups = new Map();
+  for (const uuid of uuids) {
+    if (cache.has(uuid) || docs.has(uuid)) continue;
+    const { collection, id } = foundry.utils.parseUuid(uuid) ?? {};
+    if (!collection?.metadata) continue; // предмет мира уже в памяти
+    if (!groups.has(collection)) groups.set(collection, []);
+    groups.get(collection).push({ uuid, id });
+  }
+  for (const [pack, list] of groups) {
+    const batch = pack.getDocuments({ _id__in: list.map(e => e.id) })
+      .then(found => new Map(found.map(d => [d.id, d])))
+      .catch(() => new Map());
+    for (const { uuid, id } of list) docs.set(uuid, batch.then(found => found.get(id)));
+  }
 }
 
 /** Та же карта, что система показывает в подсказках. */
 async function cardHtml(doc) {
   try {
     const embed = await doc.system.toEmbed?.({ theme: game.system.settings?.appearance?.tooltipCardTheme });
-    if (embed) return [...(embed instanceof HTMLElement ? [embed] : embed)].map(n => n.outerHTML).join('');
+    if (embed) return [...(embed instanceof HTMLElement ? [embed] : embed)].map(n => n.outerHTML).join('')
+      .replaceAll('<img ', '<img loading="lazy" decoding="async" ');
   } catch (err) {
     console.warn(`${ID} | нет карты для ${doc.name}`, err);
   }
   return `<div class="dhcpc-fallback"><img src="${esc(doc.img)}" alt=""><strong>${esc(doc.name)}</strong></div>`;
 }
 
-async function cardByUuid(uuid) {
-  if (cache.has(uuid)) return cache.get(uuid);
-  const doc = await fromUuid(uuid).catch(() => null);
-  if (!doc) return '<div class="dhcpc-fallback"><strong>Предмет не найден</strong></div>';
-  const html = await cardHtml(doc);
-  cache.set(uuid, html);
-  return html;
+function cardByUuid(uuid) {
+  if (cache.has(uuid)) return Promise.resolve(cache.get(uuid));
+  if (!pending.has(uuid)) pending.set(uuid, (async () => {
+    const doc = await docs.get(uuid) ?? await fromUuid(uuid).catch(() => null);
+    if (!doc) return '<div class="dhcpc-fallback"><strong>Предмет не найден</strong></div>';
+    const html = await cardHtml(doc);
+    cache.set(uuid, html);
+    return html;
+  })().finally(() => pending.delete(uuid)));
+  return pending.get(uuid);
 }
 
 /**
  * Обычные карты доменов: только источники, разрешённые в Обозревателе Daggerheart.
- * Читаются лишь индексы; сами предметы грузятся, когда карта появляется на экране.
+ * Работает по уже загруженным индексам.
  */
-async function domainCardIndex() {
+function domainCardIndex() {
   const browser = game.settings.get(CONFIG.DH.id, CONFIG.DH.SETTINGS.gameSettings.CompendiumBrowserSettings);
   const config = getConfig();
   const libraries = new Set(config.libraries);
   const secret = new Set(config.secrets.map(s => s.uuid));
-  const packs = game.packs.filter(p => p.documentName === 'Item' && p.visible && !libraries.has(p.collection));
-  const lists = await Promise.all(packs.map(async pack => {
-    const index = await pack.getIndex({ fields: ['system.domain', 'system.level', 'system.attribution'] });
-    return [...index].filter(e => e.type === 'domainCard' && !secret.has(e.uuid)
-      && !browser.isEntryExcluded({ system: e.system ?? {}, pack: pack.collection }));
-  }));
-  return lists.flat();
+  return game.packs.filter(p => p.documentName === 'Item' && p.visible && !libraries.has(p.collection))
+    .flatMap(pack => [...pack.index].filter(e => e.type === 'domainCard' && !secret.has(e.uuid)
+      && !browser.isEntryExcluded({ system: e.system ?? {}, pack: pack.collection })));
 }
 
 export class CardsWindow extends ApplicationV2 {
@@ -78,7 +116,9 @@ export class CardsWindow extends ApplicationV2 {
   };
 
   #faces = []; // отложенная отрисовка карт
+  #uuids = []; // карты текущей вкладки для фоновой подготовки
   #observer;
+  #run = 0; // номер отрисовки: старая фоновая подготовка останавливается
 
   constructor(actor, tab = 'domain') {
     super({ id: `dhcp-cards-${actor.id}` });
@@ -86,10 +126,14 @@ export class CardsWindow extends ApplicationV2 {
     this.tab = tab;
   }
 
-  async _onFirstRender() {
+  _onFirstRender() {
     this.actor.apps[this.id] = this;
     document.body.classList.add('dhcpc-open');
-    // Подхватываем предметы, добавленные в библиотеку после сохранения настроек.
+    this.#sync();
+  }
+
+  /** Подхватываем предметы, добавленные в библиотеку после сохранения настроек. */
+  async #sync() {
     if (!game.user.isGM) return;
     const config = getConfig();
     const synced = await syncLibrary(config);
@@ -99,6 +143,7 @@ export class CardsWindow extends ApplicationV2 {
   _onClose() {
     delete this.actor.apps[this.id];
     this.#observer?.disconnect();
+    this.#run++;
     if (![...foundry.applications.instances.values()].some(a => a !== this && a instanceof CardsWindow)) {
       document.body.classList.remove('dhcpc-open');
     }
@@ -106,10 +151,11 @@ export class CardsWindow extends ApplicationV2 {
 
   async _renderHTML() {
     this.#faces = [];
+    this.#uuids = [];
     const tabs = [['domain', 'Карты доменов'], ['secret', 'Тайные карты']].map(([id, label]) =>
       `<button type="button" class="dhcpc-tab ${this.tab === id ? 'current' : ''}" data-action="section" data-section="${id}">${label}</button>`
     ).join('');
-    const [hint, body] = this.tab === 'domain' ? await this.#domain() : await this.#secret();
+    const [hint, body] = this.tab === 'domain' ? this.#domain() : this.#secret();
     return `<div class="dhcpc">
       <nav><small>Круги Силы</small><strong>${esc(this.actor.name)}</strong>${tabs}</nav>
       <main><header><div><h1>${this.tab === 'domain' ? 'Карты доменов' : 'Тайные карты'}</h1><p>${hint}</p></div>
@@ -117,11 +163,16 @@ export class CardsWindow extends ApplicationV2 {
       <section>${body}</section></main></div>`;
   }
 
-  async #domain() {
+  #domain() {
     const cls = this.actor.items.filter(i => i.type === 'class');
     const domains = [...new Set(cls.flatMap(c => c.system.domains ?? []))];
     if (!domains.length) return ['', '<p>Сначала выберите класс персонажа.</p>'];
-    const index = await domainCardIndex();
+    // Окно показываем сразу, карты дорисуются после загрузки индексов.
+    if (!indexesReady) {
+      loadIndexes().then(() => this.render(), () => ui.notifications.error('Круги Силы: не удалось загрузить компендиумы.'));
+      return ['', '<p>Загрузка карт…</p>'];
+    }
+    const index = domainCardIndex();
     const level = this.actor.system.levelData.level.current;
     const left = this.#left();
     const config = CONFIG.DH.DOMAIN.allDomains();
@@ -142,7 +193,7 @@ export class CardsWindow extends ApplicationV2 {
     return [`Осталось дополнительных карт: ${left}. Отмеченные уже на листе.`, `<div class="dhcpc-cols">${columns.join('')}</div>`];
   }
 
-  async #secret() {
+  #secret() {
     const revealed = this.actor.getFlag(ID, 'revealed') ?? {};
     const owned = new Set(this.actor.items.map(i => i.getFlag(ID, 'secret')).filter(Boolean));
     const cards = getConfig().secrets.map(s => {
@@ -173,8 +224,8 @@ export class CardsWindow extends ApplicationV2 {
   }
 
   #face(uuid, load) {
-    if (uuid && cache.has(uuid)) return cache.get(uuid);
-    const i = this.#faces.push(load ?? (() => cardByUuid(uuid))) - 1;
+    if (uuid) this.#uuids.push(uuid);
+    const i = this.#faces.push({ uuid, load: load ?? (() => cardByUuid(uuid)) }) - 1;
     return `<div class="dhcpc-wait" data-face="${i}"></div>`;
   }
 
@@ -201,18 +252,35 @@ export class CardsWindow extends ApplicationV2 {
     content.innerHTML = html;
     content.dataset.shown = this.tab;
     const section = content.querySelector('section');
-    if (tab === this.tab) section.scrollTop = top;
 
     this.#observer?.disconnect();
     const faces = this.#faces;
+    loadDocs(this.#uuids);
+    const fill = (target, card) => { if (target.isConnected) target.outerHTML = card; };
     this.#observer = new IntersectionObserver((entries, observer) => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) continue;
         observer.unobserve(target);
-        faces[target.dataset.face]().then(card => { if (target.isConnected) target.outerHTML = card; });
+        faces[target.dataset.face].load().then(card => fill(target, card));
       }
-    }, { root: section, rootMargin: '300px' });
-    content.querySelectorAll('[data-face]').forEach(el => this.#observer.observe(el));
+    }, { root: section, rootMargin: '600px' });
+    content.querySelectorAll('[data-face]').forEach(el => {
+      const ready = cache.get(faces[el.dataset.face].uuid);
+      if (ready) fill(el, ready);
+      else this.#observer.observe(el);
+    });
+    if (tab === this.tab) section.scrollTop = top;
+    this.#prepare(this.#uuids, ++this.#run);
+  }
+
+  /** Собирает карты по одной в фоне, чтобы при прокрутке они были уже готовы. */
+  async #prepare(uuids, run) {
+    for (const uuid of uuids) {
+      if (run !== this.#run) return;
+      if (cache.has(uuid)) continue;
+      await cardByUuid(uuid).catch(() => null);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
   }
 
   static onShut() { this.close(); }
